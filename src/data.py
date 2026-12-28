@@ -105,7 +105,9 @@ def aggregate_month(month: pd.Period, raw_dir: str | Path = "data/raw") -> tuple
         "raw_trip_rows_with_valid_start": int(len(starts)),
         "hourly_observations": int(len(hourly)),
         "hourly_trip_total": int(hourly.sum()),
-        "zero_trip_hours": int((hourly == 0).sum()),\n        "timestamp_basis": "naive local wall-clock timestamps as published by Citi Bike",\n        "dst_policy": "Repeated autumn wall-clock hour bins are combined; missing spring clock hour remains a zero bin in the fixed 24-hour calendar grid.",
+        "zero_trip_hours": int((hourly == 0).sum()),
+        "timestamp_basis": "naive local wall-clock timestamps as published by Citi Bike",
+        "dst_policy": "Repeated autumn wall-clock hour bins are combined; missing spring clock hour remains a zero bin in the fixed 24-hour calendar grid.",
     }
     return hourly, info
 
