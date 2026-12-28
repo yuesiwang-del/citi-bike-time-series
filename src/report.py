@@ -1,5 +1,6 @@
 from __future__ import annotations
 from pathlib import Path
+import json
 import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -7,38 +8,72 @@ from reportlab.lib.styles import getSampleStyleSheet,ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer,Table,TableStyle,Image,PageBreak
 
+def _markdown_table(frame):
+    return "Not available." if frame is None or frame.empty else frame.to_markdown(index=False,floatfmt=".4f")
+
+def _pdf_table(frame,max_rows=40):
+    if frame is None or frame.empty:
+        return Paragraph("Not available.",getSampleStyleSheet()["BodyText"])
+    shown=frame.head(max_rows).copy().where(pd.notna(frame.head(max_rows).copy()),"")
+    data=[list(map(str,shown.columns))]+shown.astype(str).values.tolist()
+    table=Table(data,repeatRows=1,hAlign="LEFT")
+    table.setStyle(TableStyle([
+        ("BACKGROUND",(0,0),(-1,0),colors.HexColor("#243B53")),
+        ("TEXTCOLOR",(0,0),(-1,0),colors.white),
+        ("GRID",(0,0),(-1,-1),0.3,colors.grey),
+        ("FONTSIZE",(0,0),(-1,-1),6.5),
+        ("VALIGN",(0,0),(-1,-1),"TOP"),
+        ("LEFTPADDING",(0,0),(-1,-1),4),
+        ("RIGHTPADDING",(0,0),(-1,-1),4),
+    ]))
+    return table
+
 def generate_report(series,audit,quality,results,diagnostics,figures,output_dir):
     out=Path(output_dir); out.mkdir(parents=True,exist_ok=True)
-    m=results["metrics"]; best=m.iloc[0]; s=results["seasonality"]
+    metrics=results["metrics"]; best=metrics.iloc[0]; season=results["seasonality"]
+    start,end=series.index.min(),series.index.max()
     sections=[
-      ("Abstract",f"This study analyses {len(series):,} hourly Citi Bike ride starts from {series.index.min()} to {series.index.max()}. Random Walk with Drift, ARIMA, SARIMA and RBF-SVR are compared using chronological one-step rolling forecasts. The lowest test RMSE in this run belongs to {best['Model']}."),
+      ("Abstract",f"This study analyses {len(series):,} hourly Citi Bike ride starts from {start} to {end}. Random Walk with Drift, ARIMA, SARIMA and RBF-SVR are compared using chronological one-step rolling forecasts. The lowest test RMSE in this run belongs to {best['Model']}."),
       ("1. Introduction","The objective is to understand hourly shared-bike ride-start patterns in New York City and compare traditional time-series methods with a machine-learning benchmark."),
-      ("2. Data and preparation",f"Source: Citi Bike official System Data (https://citibikenyc.com/system-data). Each ride is assigned to the clock hour containing its start timestamp. Missing timestamps are excluded and zero-count hours retained. Study period: {series.index.min()} to {series.index.max()}. Hourly observations: {len(series):,}. Total ride starts: {int(series.sum()):,}. Monthly source records reconciled: {quality['valid_source_rows']:,}."),
-      ("3. Seasonality",f"First-difference ACF lag 24={s['acf_lag_24']:.4f}; lag 168={s['acf_lag_168']:.4f}. Training-selected candidate SARIMA period: {s['selected_period']} hours. Daily, weekly and annual patterns are also explored through calendar profiles. A single seasonal period cannot represent all cycles."),
-      ("4. Models and evaluation",f"Chronological split: first 80% training, final 20% test. Training: {results['train_observations']:,} observations; test: {results['test_observations']:,}. Models use one-step-ahead rolling evaluation on identical test timestamps. ARIMA/SARIMA orders are selected by AIC from documented candidate sets using training-only samples. RBF-SVR uses lagged counts, rolling means and calendar encodings; at most 6,000 regularly spaced training examples are used to control kernel cost."),
-      ("5. Results",f"Best test RMSE: {best['Model']} (RMSE={best['RMSE']:.3f}, MAE={best['MAE']:.3f}, sMAPE={best['sMAPE (%)']:.2f}%). Interpret this run-specific ranking alongside residual diagnostics."),
-      ("6. Limitations","Weather, holidays, special events, station availability, network changes and disruptions are not modelled. Daylight-saving changes in local wall-clock time require careful interpretation. The annual pattern is explored but not represented as a second seasonal state in SARIMA."),
-      ("7. Conclusion",f"{best['Model']} achieved the lowest RMSE in this particular chronological test period. Compare all metrics and residual diagnostics before drawing conclusions."),
-      ("References","Citi Bike. System Data. https://citibikenyc.com/system-data. Hyndman & Athanasopoulos (2021), Forecasting: Principles and Practice (3rd ed.), https://otexts.com/fpp3.")
+      ("2. Data source and preparation",f"Source: Citi Bike official System Data (https://citibikenyc.com/system-data). Each source row represents a ride. Start timestamps are assigned to local clock hours. Missing start timestamps are excluded and zero-count hours are retained. The study contains {len(series):,} hourly observations and {int(series.sum()):,} valid trip starts across {quality['months_downloaded']} monthly archives. Monthly source rows reconcile with hourly totals: {quality['monthly_total_check']}."),
+      ("3. Exploratory and seasonal analysis",f"First-difference ACF at lag 24={season['acf_lag_24']:.4f}; at lag 168={season['acf_lag_168']:.4f}. The training-selected SARIMA period is {season['selected_period']} hours. Hour-of-day, weekday, hour-of-week and calendar-month profiles are used to examine daily, weekly and annual patterns."),
+      ("4. Models and evaluation",f"The first 80% of observations form the training period and the final 20% the test period. Training observations: {results['train_observations']:,}; test observations: {results['test_observations']:,}. All models use the same chronological one-step rolling test period. ARIMA and SARIMA orders are selected by AIC from documented candidate sets using training data only. Both are fitted on the most recent {results['model_fit_days']} training days. RBF-SVR uses lagged counts, rolling means and cyclical calendar features; {results['svr_fit_observations']:,} training examples are used after the computational cap."),
+      ("5. Results",f"The lowest test RMSE in this run is from {best['Model']}: RMSE={best['RMSE']:.3f}, MAE={best['MAE']:.3f}, sMAPE={best['sMAPE (%)']:.2f}%. Interpret this run-specific ranking alongside the complete metrics and residual diagnostics."),
+      ("6. Limitations","Weather, holidays, special events, station availability, disruptions and network changes are not modelled. Citi Bike timestamps are local wall-clock values without UTC offsets. The repeated autumn clock hour is combined, while the nonexistent spring clock hour is retained in a fixed 24-hour grid; transition hours should be interpreted cautiously. SARIMA represents one selected seasonal period at a time."),
+      ("7. Conclusion",f"{best['Model']} achieved the lowest RMSE in this chronological test run. Model choice should also consider MAE, sMAPE and residual autocorrelation."),
+      ("References","Citi Bike. System Data. https://citibikenyc.com/system-data. Hyndman, R. J., & Athanasopoulos, G. (2021). Forecasting: Principles and Practice (3rd ed.). https://otexts.com/fpp3."),
     ]
-    lines=["# Forecasting Shared Bicycle Demand in New York City",""]
-    for h,b in sections: lines += [f"## {h}",b,""]
-    lines += ["## Forecast accuracy",m.to_markdown(index=False,floatfmt=".4f"),"",
-              "## Selected parameters",results["parameters"].to_markdown(index=False),"",
-              "## ARIMA candidates",results["arima_search"].to_markdown(index=False),"",
-              "## SARIMA candidates",results["sarima_search"].to_markdown(index=False),"",
-              "## Residual diagnostics",diagnostics.to_markdown(index=False,floatfmt=".4f") if not diagnostics.empty else "Not available","",
-              "## Figures"]
-    for name,path in figures.items(): lines += ["",f"### {name}",f"![{name}]({Path(path).as_posix()})"]
-    md=out/"FINAL_REPORT.md"; md.write_text("\n".join(lines)+"\n",encoding="utf-8")
-    styles=getSampleStyleSheet(); styles.add(ParagraphStyle(name="Small",parent=styles["BodyText"],fontSize=8,leading=10))
-    story=[Paragraph("Forecasting Shared Bicycle Demand in New York City",styles["Title"])]
-    for h,b in sections: story += [Paragraph(h,styles["Heading2"]),Paragraph(b.replace("&","&amp;"),styles["Small"]),Spacer(1,3*mm)]
-    story += [Paragraph("Forecast accuracy",styles["Heading2"])]
-    data=[list(m.columns)]+m.round(3).astype(str).values.tolist()
-    table=Table(data,repeatRows=1); table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),colors.HexColor("#243B53")),("TEXTCOLOR",(0,0),(-1,0),colors.white),("GRID",(0,0),(-1,-1),.3,colors.grey),("FONTSIZE",(0,0),(-1,-1),7)]))
-    story.append(table)
+    markdown=["# Forecasting Shared Bicycle Demand in New York City",""]
+    for heading,body in sections: markdown.extend([f"## {heading}",body,""])
+    markdown.extend(["## Forecast accuracy",_markdown_table(metrics),"",
+      "## Selected model parameters",_markdown_table(results["parameters"]),"",
+      "## ARIMA candidate search",_markdown_table(results["arima_search"]),"",
+      "## SARIMA candidate search",_markdown_table(results["sarima_search"]),"",
+      "## Residual diagnostics",_markdown_table(diagnostics),"",
+      "## Monthly source audit",_markdown_table(audit),"",
+      "## Data quality JSON",json.dumps(quality,indent=2),"","## Figures"])
     for name,path in figures.items():
-        if Path(path).exists(): story += [PageBreak(),Paragraph(name.replace("_"," ").title(),styles["Heading2"]),Image(str(path),width=175*mm,height=95*mm,kind="proportional")]
-    pdf=out/"FINAL_REPORT.pdf"; SimpleDocTemplate(str(pdf),pagesize=A4,rightMargin=15*mm,leftMargin=15*mm).build(story)
-    return md,pdf
+        markdown.extend(["",f"### {name}",f"![{name}]({Path(path).as_posix()})"])
+    md_path=out/"FINAL_REPORT.md"
+    md_path.write_text("\n".join(markdown)+"\n",encoding="utf-8")
+
+    styles=getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="SmallReport",parent=styles["BodyText"],fontSize=8,leading=10,spaceAfter=3*mm,wordWrap="CJK"))
+    story=[Paragraph("Forecasting Shared Bicycle Demand in New York City",styles["Title"]),
+      Paragraph(f"Study period: {start} to {end} | Hourly observations: {len(series):,}",styles["SmallReport"])]
+    for heading,body in sections:
+        story.extend([Paragraph(heading,styles["Heading2"]),Paragraph(body.replace("&","&amp;"),styles["SmallReport"])])
+    for heading,frame in [
+      ("Forecast accuracy",metrics),("Selected model parameters",results["parameters"]),
+      ("ARIMA candidate search",results["arima_search"]),("SARIMA candidate search",results["sarima_search"]),
+      ("Residual diagnostics",diagnostics),("Monthly source audit",audit)]:
+        story.extend([Paragraph(heading,styles["Heading2"]),_pdf_table(frame),Spacer(1,4*mm)])
+    for name,path in figures.items():
+        path=Path(path)
+        if path.exists():
+            story.extend([PageBreak(),Paragraph(name.replace("_"," ").title(),styles["Heading2"]),
+              Image(str(path),width=175*mm,height=115*mm,kind="proportional")])
+    pdf_path=out/"FINAL_REPORT.pdf"
+    SimpleDocTemplate(str(pdf_path),pagesize=A4,rightMargin=15*mm,leftMargin=15*mm,
+      topMargin=15*mm,bottomMargin=15*mm).build(story)
+    return md_path,pdf_path
