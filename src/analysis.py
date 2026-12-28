@@ -79,7 +79,7 @@ def choose_seasonal_period(series: pd.Series) -> tuple[int, dict[str, float]]:
     from statsmodels.tsa.stattools import acf
 
     sample = series.astype(float).tail(min(len(series), 24 * 180))
-    values = acf(sample, nlags=168, fft=True, missing="drop")
+    values = acf(sample.diff().dropna(), nlags=168, fft=True, missing="drop")
     scores = {"acf_lag_24": float(values[24]), "acf_lag_168": float(values[168])}
-    selected = 24 if scores["acf_lag_24"] >= scores["acf_lag_168"] else 168
+    selected = 24 if abs(scores["acf_lag_24"]) >= abs(scores["acf_lag_168"]) else 168
     return selected, scores
