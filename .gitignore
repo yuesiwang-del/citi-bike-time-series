@@ -1,12 +1,8 @@
 __pycache__/
 *.py[cod]
-.ipynb_checkpoints/
 .venv/
 venv/
-env/
-.env
-.DS_Store
-Thumbs.db
-# Keep large/raw datasets out of Git; document download steps instead.
 data/raw/
-data/external/
+data/processed/
+outputs/
+.DS_Store
