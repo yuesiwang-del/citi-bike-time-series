@@ -30,39 +30,29 @@ def calculate_metrics(actual, predicted) -> dict[str, float]:
     }
 
 
-def _svr_features(index: pd.DatetimeIndex, history: np.ndarray) -> np.ndarray:
-    """Create causal lag/calendar features for a one-step-ahead SVR forecast."""
-    rows = []
-    for i, timestamp in enumerate(index):
-        lag1 = history[i - 1] if i >= 1 else history[-1]
-        lag24 = history[i - 24] if i >= 24 else history[max(0, i - 1)]
-        lag168 = history[i - 168] if i >= 168 else history[max(0, i - 1)]
-        mean24 = float(np.mean(history[max(0, i - 24):i])) if i > 0 else float(history[-1])
-        mean168 = float(np.mean(history[max(0, i - 168):i])) if i > 0 else float(history[-1])
-        hour = timestamp.hour
-        weekday = timestamp.dayofweek
-        month = timestamp.month
-        rows.append([
-            lag1, lag24, lag168, mean24, mean168,
-            np.sin(2 * np.pi * hour / 24), np.cos(2 * np.pi * hour / 24),
-            np.sin(2 * np.pi * weekday / 7), np.cos(2 * np.pi * weekday / 7),
-            np.sin(2 * np.pi * month / 12), np.cos(2 * np.pi * month / 12),
-        ])
-    return np.asarray(rows, dtype=float)
+def _feature_row(history: np.ndarray, timestamp: pd.Timestamp) -> np.ndarray:
+    """Build causal SVR features from the observations available before timestamp."""
+    if len(history) == 0:
+        raise ValueError("SVR history cannot be empty")
+    lag1 = float(history[-1])
+    lag24 = float(history[-24]) if len(history) >= 24 else lag1
+    lag168 = float(history[-168]) if len(history) >= 168 else lag1
+    mean24 = float(np.mean(history[-24:]))
+    mean168 = float(np.mean(history[-168:]))
+    hour, weekday, month = timestamp.hour, timestamp.dayofweek, timestamp.month
+    return np.asarray([
+        lag1, lag24, lag168, mean24, mean168,
+        np.sin(2 * np.pi * hour / 24), np.cos(2 * np.pi * hour / 24),
+        np.sin(2 * np.pi * weekday / 7), np.cos(2 * np.pi * weekday / 7),
+        np.sin(2 * np.pi * month / 12), np.cos(2 * np.pi * month / 12),
+    ], dtype=float)
 
 
 def _make_supervised(series: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     values = series.to_numpy(dtype=float)
     rows, target = [], []
     for i in range(168, len(values)):
-        stamp = series.index[i]
-        rows.append([
-            values[i - 1], values[i - 24], values[i - 168],
-            float(np.mean(values[i - 24:i])), float(np.mean(values[i - 168:i])),
-            np.sin(2 * np.pi * stamp.hour / 24), np.cos(2 * np.pi * stamp.hour / 24),
-            np.sin(2 * np.pi * stamp.dayofweek / 7), np.cos(2 * np.pi * stamp.dayofweek / 7),
-            np.sin(2 * np.pi * stamp.month / 12), np.cos(2 * np.pi * stamp.month / 12),
-        ])
+        rows.append(_feature_row(values[:i], series.index[i]))
         target.append(values[i])
     return np.asarray(rows), np.asarray(target)
 
@@ -80,6 +70,17 @@ def _residual_summary(name: str, residuals: pd.Series) -> dict:
     }
 
 
+def _rolling_state_space_forecast(fitted, test: pd.Series) -> tuple[np.ndarray, pd.Series]:
+    """One-step-ahead forecasts; append each observed test point without refitting."""
+    predictions = []
+    state = fitted
+    for timestamp, observed in test.items():
+        forecast = float(np.asarray(state.forecast(steps=1))[0])
+        predictions.append(max(0.0, forecast))
+        state = state.append(pd.Series([float(observed)], index=pd.DatetimeIndex([timestamp])), refit=False)
+    return np.asarray(predictions), state
+
+
 def fit_and_compare(series: pd.Series, test_fraction: float = 0.20) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, int, dict]:
     """Chronological 80/20 one-step rolling-origin comparison of four requested models."""
     if not 0.05 <= test_fraction <= 0.40:
@@ -91,28 +92,24 @@ def fit_and_compare(series: pd.Series, test_fraction: float = 0.20) -> tuple[pd.
 
     seasonal_period, acf_scores = choose_seasonal_period(train)
     forecasts = pd.DataFrame(index=test.index)
-    residual_rows = []
-    metric_rows = []
+    residual_rows, metric_rows = [], []
 
-    # 1. Random Walk with Drift: one-step forecast is previous observed value plus
-    # the mean training first difference. This is updated as each test observation arrives.
+    # Random Walk with Drift: update using the last observed value at every test step.
     drift = float(train.diff().dropna().mean())
     rw_prediction = test.shift(1)
     rw_prediction.iloc[0] = train.iloc[-1]
-    rw_prediction = rw_prediction + drift
-    forecasts["Random Walk with Drift"] = np.maximum(0, rw_prediction.to_numpy())
-    metric_rows.append({"Model": "Random Walk with Drift", **calculate_metrics(test, forecasts.iloc[:, -1])})
+    forecasts["Random Walk with Drift"] = np.maximum(0, rw_prediction.to_numpy() + drift)
+    metric_rows.append({"Model": "Random Walk with Drift",
+                        **calculate_metrics(test, forecasts.iloc[:, -1])})
 
-    # 2. ARIMA(2,0,1), a conventional non-seasonal benchmark.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         arima_fit = ARIMA(train, order=(2, 0, 1), trend="c").fit()
-    arima_pred = arima_fit.get_prediction(start=len(train), end=len(series)-1, dynamic=False).predicted_mean
-    forecasts["ARIMA(2,0,1)"] = np.maximum(0, np.asarray(arima_pred))
-    metric_rows.append({"Model": "ARIMA(2,0,1)", **calculate_metrics(test, forecasts.iloc[:, -1])})
+    arima_prediction, arima_updated = _rolling_state_space_forecast(arima_fit, test)
+    forecasts["ARIMA(2,0,1)"] = arima_prediction
+    metric_rows.append({"Model": "ARIMA(2,0,1)", **calculate_metrics(test, arima_prediction)})
     residual_rows.append(_residual_summary("ARIMA(2,0,1)", arima_fit.resid))
 
-    # 3. SARIMA: same non-seasonal order, one seasonal period selected from training ACF.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         sarima_fit = SARIMAX(
@@ -120,29 +117,24 @@ def fit_and_compare(series: pd.Series, test_fraction: float = 0.20) -> tuple[pd.
             trend="c", enforce_stationarity=False, enforce_invertibility=False,
             simple_differencing=False,
         ).fit(disp=False, maxiter=100)
-    sarima_pred = sarima_fit.get_prediction(start=len(train), end=len(series)-1, dynamic=False).predicted_mean
-    forecasts[f"SARIMA(1,0,1)(1,0,0,{seasonal_period})"] = np.maximum(0, np.asarray(sarima_pred))
-    metric_rows.append({"Model": f"SARIMA(1,0,1)(1,0,0,{seasonal_period})",
-                        **calculate_metrics(test, forecasts.iloc[:, -1])})
+    sarima_prediction, sarima_updated = _rolling_state_space_forecast(sarima_fit, test)
+    sarima_name = f"SARIMA(1,0,1)(1,0,0,{seasonal_period})"
+    forecasts[sarima_name] = sarima_prediction
+    metric_rows.append({"Model": sarima_name, **calculate_metrics(test, sarima_prediction)})
     residual_rows.append(_residual_summary("SARIMA", sarima_fit.resid))
 
-    # 4. SVR: causal lag and calendar features. Predictions are one-step ahead;
-    # observed test values become available before the next hour's forecast.
     x_train, y_train = _make_supervised(train)
     svr = make_pipeline(StandardScaler(), SVR(kernel="rbf", C=10.0, epsilon=0.1))
     svr.fit(x_train, y_train)
-    history = series.iloc[:split].to_numpy(dtype=float)
-    predictions = []
+    history = train.to_numpy(dtype=float)
+    svr_predictions = []
     for timestamp, observed in test.items():
-        feature = _svr_features(pd.DatetimeIndex([timestamp]), history)[0].reshape(1, -1)
+        feature = _feature_row(history, timestamp).reshape(1, -1)
         prediction = float(svr.predict(feature)[0])
-        predictions.append(max(0.0, prediction))
+        svr_predictions.append(max(0.0, prediction))
         history = np.append(history, float(observed))
-    forecasts["SVR (RBF)"] = predictions
-    metric_rows.append({"Model": "SVR (RBF)", **calculate_metrics(test, predictions)})
-
-    # Forecast comparison and diagnostic residuals are based on training fit residuals
-    # for ARIMA/SARIMA. SVR residuals on its supervised training fit are also recorded.
+    forecasts["SVR (RBF)"] = svr_predictions
+    metric_rows.append({"Model": "SVR (RBF)", **calculate_metrics(test, svr_predictions)})
     svr_train_resid = y_train - svr.predict(x_train)
     residual_rows.append(_residual_summary("SVR (RBF)", svr_train_resid))
 
