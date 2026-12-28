@@ -1,4 +1,4 @@
-name: Citi Bike: validate and analyse
+name: "Citi Bike: validate and analyse"
 
 on:
   workflow_dispatch:
