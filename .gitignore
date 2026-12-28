@@ -1,8 +1,8 @@
 __pycache__/
 *.py[cod]
 .venv/
-venv/
 data/raw/
 data/processed/
 outputs/
+.pytest_cache/
 .DS_Store

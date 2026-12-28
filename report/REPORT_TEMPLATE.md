@@ -1,25 +1,25 @@
-# Hourly Citi Bike Trip Demand in New York City (2024–2025)
+# Forecasting Shared Bicycle Demand in New York City
 
 ## Abstract
-This study aggregates official Citi Bike trip starts into hourly observations, explores calendar patterns, and compares AR(1), MA(1), and ARMA(1,1). Insert actual generated metrics after the workflow runs; no findings are assumed in advance.
+Summarise the data source, hourly aggregation, four models, evaluation design and evidence-based conclusion.
 
 ## 1. Introduction
-Research question: how does hourly trip-start demand vary over time, and how accurately can traditional time-series models forecast it?
+Research background, motivation, objective and report structure.
 
-## 2. Data
-Source: Citi Bike System Data, https://citibikenyc.com/system-data. Period: January 2024–December 2025. The started_at timestamp is floored to the hour and trip starts are counted. Missing monthly archives stop the pipeline rather than being treated as zero trips.
+## 2. Data source and preparation
+Official Citi Bike source, study period, source schema, cleaning and hourly trip-start aggregation.
 
-## 3. Exploratory analysis
-Discuss daily demand, profiles by hour/weekday/month, and ACF/PACF. Lag 24 compares the same hour one day apart; lag 168 compares the same hour one week apart.
+## 3. Exploratory data analysis
+Hourly and daily series; hour-of-day, weekday, month and hour-of-week profiles; ACF/PACF; daily, weekly and annual patterns.
 
-## 4. Models and evaluation
-Compare AR(1), MA(1), and ARMA(1,1). Estimate the 168-slot hour-of-week profile from training data only, remove it before fitting, and add it back to forecasts. Hold out the latest 14 days. Report RMSE, MAE and sMAPE on identical timestamps.
+## 4. Methodology
+Random Walk with Drift, ARIMA, SARIMA and SVR. Explain the training-only seasonal-period selection and chronological 80/20 rolling-origin evaluation.
 
 ## 5. Results and discussion
-Insert outputs/model_comparison.csv and outputs/figures/forecast_comparison.png. Discuss actual error differences and model limitations.
+Insert generated accuracy table, residual diagnostics, forecast comparison and figures. Explain results without inventing values.
 
-## 6. Conclusion
-Summarize the demand patterns and empirical model comparison. Weather, holidays, special events and station-level demand are outside this first system-wide model.
+## 6. Conclusion and limitations
+Summarise findings and discuss omitted weather, holidays, station availability, network changes and daylight-saving-time ambiguity.
 
-## Reference
-Citi Bike. System Data. https://citibikenyc.com/system-data
+## References
+Citi Bike System Data and time-series methodology references.

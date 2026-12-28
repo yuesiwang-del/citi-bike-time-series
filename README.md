@@ -1,14 +1,48 @@
-# NYC Citi Bike Hourly Demand Forecasting
+# Forecasting Shared Bicycle Demand in New York City
 
-Official source: https://citibikenyc.com/system-data
+A reproducible hourly Citi Bike demand forecasting project using official trip-history data.
 
-Study period: January 2024–December 2025. Target: hourly count of trips based on the started_at timestamp. The project downloads official monthly archives, aggregates trip starts, explores trend and daily/weekly/monthly patterns, and compares AR(1), MA(1), and ARMA(1,1).
+## Research design
 
-ACF lag 24 compares the same clock hour on adjacent days; lag 168 compares the same clock hour on adjacent weeks. To handle the recurring hour-of-week pattern without SARIMA or Holt-Winters, an hour-of-week mean profile is estimated from training data only, removed before fitting, and added back to forecasts.
+- **Period:** January 2020–December 2025
+- **Official source:** https://citibikenyc.com/system-data
+- **Target:** number of rides whose start timestamp falls in each clock hour (`Hourly Trip Count`)
+- **Models:** Random Walk with Drift, ARIMA, SARIMA, and Support Vector Regression (SVR)
+- **Seasonality:** explore daily (24-hour), weekly (168-hour), and annual patterns; choose the SARIMA seasonal period from training-set ACF evidence
+- **Evaluation:** chronological 80% training / 20% test split; RMSE, MAE and sMAPE (MAPE is not used when zero counts occur)
 
-All models use the same chronological 14-day test set. Evaluation: RMSE, MAE and sMAPE. Scores are calculated from actual downloaded data, never hard-coded.
+## Important: validate before downloading six years
 
-## Run entirely on GitHub
-Open Actions → Run Citi Bike analysis → Run workflow. GitHub Actions installs Python dependencies, downloads the official source data, runs the pipeline, and uploads tables, figures and a Markdown summary as a downloadable artifact. No Colab or local installation is required.
+The first GitHub Actions run validates one official month (January 2025), checks the source schema, aggregates rides into hourly counts, and produces a validation artifact. This avoids downloading the entire multi-year archive before confirming the pipeline.
 
-Raw data is cached during the workflow and is not committed to GitHub. The first run may take time because the monthly source archives are large. Missing months cause the pipeline to stop rather than fabricate zero observations.
+After validation succeeds, manually run **Full six-year analysis** in Actions. That run downloads all 72 monthly archives, builds the hourly series and produces model results, figures and an automatically generated report.
+
+## Run on GitHub (no Colab required)
+
+1. Open the **Actions** tab.
+2. Select **Citi Bike: validate and analyse**.
+3. For the first run, select **Run workflow** with mode `validate`.
+4. Check the `citi-bike-validation` artifact and the run logs.
+5. After validation passes, run again with mode `full` to process January 2020–December 2025.
+
+The workflow uploads generated files as GitHub Actions artifacts. Raw monthly archives are cached in the runner and are not committed to the repository.
+
+## Repository structure
+
+- `run.py` — command-line entry point
+- `src/data.py` — monthly official archive download, schema detection, chunked timestamp parsing and hourly aggregation
+- `src/analysis.py` — time-series plots, calendar profiles, ACF/PACF and decomposition
+- `src/models.py` — four forecasting models, metrics and residual diagnostics
+- `src/report.py` — automatic Markdown report
+- `tests/` — small synthetic tests
+- `docs/methodology.md` — full research methodology
+- `docs/data_dictionary.md` — source and derived variables
+- `.github/workflows/run-analysis.yml` — validation/full-analysis workflow
+
+## What counts as an hourly trip?
+
+Every row is one ride. The ride is assigned to the hour containing its start timestamp (for example, 08:05, 08:12 and 08:35 all contribute to the 08:00–08:59 count). Hours with no observed starts are retained as zero. This target measures ride starts, not rides ending or bikes available at stations.
+
+## Reproducibility
+
+Python 3.11. The exact source month list, monthly record counts, selected seasonal period, train/test boundary, model parameters, metrics and diagnostics are saved with the output. Model performance is reported from actual runs only; no results are fabricated.

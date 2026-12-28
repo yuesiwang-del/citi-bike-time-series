@@ -1,34 +1,81 @@
-name: Run Citi Bike analysis
+name: Citi Bike: validate and analyse
+
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run a one-month validation first, or the full six-year analysis after validation"
+        required: true
+        type: choice
+        options:
+          - validate
+          - full
+        default: validate
   push:
+    branches: [main]
     paths:
-      - 'run.py'
-      - 'requirements.txt'
-      - '.github/workflows/run-analysis.yml'
+      - "run.py"
+      - "src/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/run-analysis.yml"
+
 permissions:
   contents: read
+
+concurrency:
+  group: citi-bike-analysis
+  cancel-in-progress: false
+
 jobs:
-  analysis:
+  validate:
+    if: github.event_name == 'push' || inputs.mode == 'validate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Validate one official month
+        run: python run.py --mode validate
+      - name: Upload validation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: citi-bike-validation
+          path: outputs/validation/
+          if-no-files-found: warn
+          retention-days: 30
+
+  full-analysis:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
           cache: pip
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run project
-        run: python run.py
-      - name: Upload results
+      - name: Run complete 2020–2025 analysis
+        run: python run.py --mode full
+      - name: Upload full project results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: citi-bike-analysis-results
-          path: outputs/
+          name: citi-bike-full-analysis
+          path: outputs/full/
           if-no-files-found: warn
-          retention-days: 30
+          retention-days: 90
