@@ -52,6 +52,16 @@ def _sarima_search(train,period):
     b=tab.iloc[0]
     return (ast.literal_eval(b["order"]),ast.literal_eval(b["seasonal_order"])),tab
 
+def _rolling_forecast(fitted, test):
+    """One-step rolling-origin forecast; append each newly observed test value."""
+    state=fitted
+    predictions=[]
+    for timestamp, observed in test.items():
+        forecast=float(np.asarray(state.forecast(steps=1))[0])
+        predictions.append(max(0.0,forecast))
+        state=state.append(pd.Series([float(observed)],index=pd.DatetimeIndex([timestamp])),refit=False)
+    return np.asarray(predictions)
+
 def fit_and_compare(series,test_fraction=.2,figure_dir="outputs/full/figures/model_selection"):
     split=int(len(series)*(1-test_fraction)); train=series.iloc[:split].astype(float); test=series.iloc[split:].astype(float)
     if len(train)<24*30 or len(test)<24: raise ValueError("Need at least 30 training days and 24 test hours.")
@@ -62,15 +72,15 @@ def fit_and_compare(series,test_fraction=.2,figure_dir="outputs/full/figures/mod
     ao,atab=_arima_search(train)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore"); af=ARIMA(train,order=ao,trend="c" if ao[1]==0 else "t").fit()
-    ap=af.get_prediction(start=len(train),end=len(series)-1,dynamic=False).predicted_mean
-    forecasts[f"ARIMA{ao}"]=np.maximum(0,np.asarray(ap)); residuals[f"ARIMA{ao}"]=pd.Series(af.resid)
+    ap=_rolling_forecast(af,test)
+    forecasts[f"ARIMA{ao}"]=ap; residuals[f"ARIMA{ao}"]=pd.Series(af.resid)
     params.append({"Model":"ARIMA","order":str(ao),"seasonal_order":"None","AIC":af.aic,"BIC":af.bic})
     (so,ss),stab=_sarima_search(train,period)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         sf=SARIMAX(train,order=so,seasonal_order=ss,trend="c",enforce_stationarity=False,enforce_invertibility=False).fit(disp=False,maxiter=100)
-    sp=sf.get_prediction(start=len(train),end=len(series)-1,dynamic=False).predicted_mean
-    forecasts[f"SARIMA{so}{ss}"]=np.maximum(0,np.asarray(sp)); residuals["SARIMA"]=pd.Series(sf.resid)
+    sp=_rolling_forecast(sf,test)
+    forecasts[f"SARIMA{so}{ss}"]=sp; residuals["SARIMA"]=pd.Series(sf.resid)
     params.append({"Model":"SARIMA","order":str(so),"seasonal_order":str(ss),"AIC":sf.aic,"BIC":sf.bic})
     x,y=_supervised(train); cap=6000
     if len(y)>cap:
