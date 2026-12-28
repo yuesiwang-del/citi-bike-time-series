@@ -1,0 +1,28 @@
+from __future__ import annotations
+import pandas as pd
+
+def validate_hourly_series(series: pd.Series) -> dict:
+    if not isinstance(series.index, pd.DatetimeIndex) or series.empty:
+        raise ValueError("Hourly target must be a non-empty Series with DatetimeIndex.")
+    if series.isna().any() or (series < 0).any():
+        raise ValueError("Hourly target contains missing or negative values.")
+    if not series.index.is_monotonic_increasing or series.index.has_duplicates:
+        raise ValueError("Hourly timestamps must be sorted and unique.")
+    gaps = series.index.to_series().diff().dropna()
+    bad = int((gaps != pd.Timedelta(hours=1)).sum())
+    if bad:
+        raise ValueError(f"Found {bad} non-hourly gaps or local clock transitions; inspect DST handling.")
+    return {"observations":len(series),"start":str(series.index.min()),"end":str(series.index.max()),
+            "total_trip_starts":int(series.sum()),"zero_hours":int((series==0).sum()),
+            "minimum":int(series.min()),"maximum":int(series.max()),"mean":float(series.mean())}
+
+def validate_source_audit(audit: pd.DataFrame, series: pd.Series) -> dict:
+    required={"raw_trip_rows_with_valid_start","hourly_trip_total","month"}
+    if not required.issubset(audit.columns):
+        raise ValueError("Monthly audit is missing required reconciliation columns.")
+    raw=int(audit.raw_trip_rows_with_valid_start.sum())
+    monthly=int(audit.hourly_trip_total.sum())
+    if raw != monthly or monthly != int(series.sum()):
+        raise ValueError("Source rows do not reconcile with hourly aggregated trip counts.")
+    return {"months_downloaded":len(audit),"valid_source_rows":raw,"aggregated_trip_starts":monthly,
+            "monthly_total_check":"passed"}

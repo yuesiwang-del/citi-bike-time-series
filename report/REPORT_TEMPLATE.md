@@ -1,25 +1,25 @@
 # Forecasting Shared Bicycle Demand in New York City
 
 ## Abstract
-Summarise the data source, hourly aggregation, four models, evaluation design and evidence-based conclusion.
+Summarise source, hourly aggregation, four models, evaluation and evidence-based findings.
 
 ## 1. Introduction
-Research background, motivation, objective and report structure.
+Background, motivation, research question and report outline.
 
 ## 2. Data source and preparation
-Official Citi Bike source, study period, source schema, cleaning and hourly trip-start aggregation.
+Official source, study period, schema compatibility, cleaning and hourly aggregation.
 
 ## 3. Exploratory data analysis
-Hourly and daily series; hour-of-day, weekday, month and hour-of-week profiles; ACF/PACF; daily, weekly and annual patterns.
+Time-series plots, calendar profiles, ACF/PACF and daily, weekly and annual patterns.
 
 ## 4. Methodology
-Random Walk with Drift, ARIMA, SARIMA and SVR. Explain the training-only seasonal-period selection and chronological 80/20 rolling-origin evaluation.
+Random Walk with Drift, ARIMA, SARIMA, RBF-SVR, candidate selection and chronological evaluation.
 
-## 5. Results and discussion
-Insert generated accuracy table, residual diagnostics, forecast comparison and figures. Explain results without inventing values.
+## 5. Results
+Metrics, parameter selection, forecast plots and residual diagnostics.
 
 ## 6. Conclusion and limitations
-Summarise findings and discuss omitted weather, holidays, station availability, network changes and daylight-saving-time ambiguity.
+Evidence-based findings and limitations.
 
 ## References
-Citi Bike System Data and time-series methodology references.
+Citi Bike System Data and time-series references.

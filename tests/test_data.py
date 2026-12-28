@@ -1,22 +1,18 @@
-import unittest
+import unittest,zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import pandas as pd
+from src.data import read_start_times
 
-from src.models import calculate_metrics
-
-
-class TestBasicProjectFunctions(unittest.TestCase):
-    def test_metrics_perfect_prediction(self):
-        actual = [0, 2, 4, 8]
-        result = calculate_metrics(actual, actual)
-        self.assertEqual(result["RMSE"], 0.0)
-        self.assertEqual(result["MAE"], 0.0)
-        self.assertEqual(result["sMAPE (%)"], 0.0)
-
-    def test_hourly_index_is_hourly(self):
-        index = pd.date_range("2025-01-01", periods=24, freq="h")
-        self.assertEqual(len(index), 24)
-        self.assertEqual((index[1] - index[0]).total_seconds(), 3600)
-
-
-if __name__ == "__main__":
-    unittest.main()
+class DataTests(unittest.TestCase):
+    def test_new_schema(self):
+        with TemporaryDirectory() as d:
+            p=Path(d)/"x.zip"
+            with zipfile.ZipFile(p,"w") as z:z.writestr("x.csv","ride_id,started_at\n1,2025-01-01 08:05:00\n2,2025-01-01 08:35:00\n")
+            s=read_start_times(p); self.assertEqual(len(s),2); self.assertEqual(s.iloc[0],pd.Timestamp("2025-01-01 08:00:00"))
+    def test_old_schema(self):
+        with TemporaryDirectory() as d:
+            p=Path(d)/"x.zip"
+            with zipfile.ZipFile(p,"w") as z:z.writestr("x.csv","tripduration,starttime\n20,2020-01-01 07:10:00\n")
+            self.assertEqual(read_start_times(p).iloc[0],pd.Timestamp("2020-01-01 07:00:00"))
+if __name__=="__main__": unittest.main()
