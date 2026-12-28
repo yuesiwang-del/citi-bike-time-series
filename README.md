@@ -15,7 +15,7 @@ Models: Random Walk with Drift, AIC-selected ARIMA, AIC-selected SARIMA, and RBF
 8. Produce RMSE, MAE, sMAPE, residual diagnostics, forecast plots and Markdown/PDF report.
 
 ## Run on GitHub
-Open Actions, select Citi Bike validate and analyse, and choose validate first. After inspecting the artifact, choose full for January 2020–December 2025. The workflow uploads generated output files as an artifact; raw ZIP archives are not committed.
+Open Actions, select Citi Bike complete project, and choose validate first. After inspecting the artifact, choose full for January 2020–December 2025. The workflow uploads generated output files as an artifact; raw ZIP archives are not committed.
 
 ## Run locally
 Install requirements, run unit tests, then:
