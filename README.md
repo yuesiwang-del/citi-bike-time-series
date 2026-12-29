@@ -61,3 +61,12 @@ only information needed to rank by AIC. The final fit retains one-step forecasts
 and prediction states without fixed-interval smoothing or parameter standard
 errors. For reproducible CPU use on Linux, set OPENBLAS_NUM_THREADS=1 and
 OMP_NUM_THREADS=1 before running Python.
+
+## Daily versus weekly seasonality
+
+Full mode compares a fixed ARIMA(1,0,1) base with daily and weekly seasonal
+AR extensions. Training-only validation selects the SARIMA period used by
+the four-model study. The separate fixed-order results are in
+`revision_validation.csv` and `revision_test.csv`, with matching hourly
+`*_predictions.csv` files and `figures/period_comparison.png`. See
+[methodology](docs/methodology.md) for windows, AIC and residual diagnostics.

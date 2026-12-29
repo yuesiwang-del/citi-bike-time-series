@@ -13,6 +13,7 @@ from src.data import load_hourly_data
 from src.diagnostics import diagnose_residuals
 from src.evaluation import create_forecast_figures
 from src.models import fit_and_compare
+from src.refinement import export_revision
 from src.report import generate_report
 from src.seasonality import analyse_seasonality
 
@@ -123,6 +124,7 @@ def main():
         **{f"diagnostics_{k}": v for k, v in diag_figs.items()},
         **{f"forecasts_{k}": v for k, v in forecast_figs.items()},
     }
+    all_figs["period_comparison"] = export_revision(r,out)
     md, pdf = generate_report(series, audit, audit_quality, r, diag, all_figs, out)
     log.info("Finished. Markdown: %s | PDF: %s", md, pdf)
     log.info("Best RMSE model: %s", r["metrics"].iloc[0]["Model"])

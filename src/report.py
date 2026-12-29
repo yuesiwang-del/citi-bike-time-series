@@ -87,6 +87,37 @@ def generate_report(series, audit, quality, results, diagnostics, figures, outpu
     ]
     flagged = int(diagnostics["Autocorrelation detected (p<0.05)"].sum())
     fit = results["model_fit_observations"]
+    v = results["revision_validation"].set_index("Period")
+    t = results["revision_test"].set_index("Period")
+    selected = season["selected_period"]
+    other = 24 if selected == 168 else 168
+
+    def comparison(frame):
+        display = frame[
+            ["Model", "AIC", "RMSE", "MAE", "sMAPE (%)", "LB24", "LB168"]
+        ].copy()
+        for key in ("LB24", "LB168"):
+            display[key] = display[key].map(lambda p: f"{p:.2e}" if p else "<1e-300")
+        return display.round(3)
+
+    revision_tables = [
+        ("Period comparison on validation hours", comparison(v)),
+        ("Period comparison on test hours", comparison(t)),
+    ]
+    change = (
+        100 * (1 - t.loc[selected, "RMSE"] / t.loc[other, "RMSE"])
+        if t.loc[other, "RMSE"]
+        else None
+    )
+    interpretation = (
+        f"Relative to the {other}-hour version, the chosen period changed test RMSE by {-change:+.1f}%. "
+        if change is not None
+        else ""
+    )
+    if selected == 168:
+        interpretation += "A weekly lag matches both weekday and hour, whereas a daily lag can pair a weekday commute with weekend travel. "
+    if min(t.loc[selected, "LB24"], t.loc[selected, "LB168"]) < 0.05:
+        interpretation += "The selected control still shows serial dependence. A future study could add hour-by-weekday effects and evaluate them across multiple seasons."
     sections = [
         (
             "Abstract",
@@ -126,7 +157,19 @@ def generate_report(series, audit, quality, results, diagnostics, figures, outpu
             f"The lowest test RMSE in this run is from {best['Model']}: RMSE={best['RMSE']:.3f}, MAE={best['MAE']:.3f}, sMAPE={best['sMAPE (%)']:.2f}%. Interpret this run-specific ranking alongside the complete metrics and residual diagnostics.",
         ),
         (
-            "5.1 Model revision",
+            "5.1 Controlled model revision",
+            f"Hold the ARIMA(1,0,1) base fixed and add one seasonal AR term at 24 or 168 hours. The last {v.loc[0, 'N']} training hours ({v.loc[0, 'Start']} through {v.loc[0, 'End']}) form the validation window. Each version uses the same preceding {int(v.loc[0, 'LikelihoodN']) + 169} hours. Conditional Gaussian fitting excludes the first 169 errors for all three versions. AIC and Ljung-Box p-values (LB24, LB168) describe fitting residuals. Compare AIC only within a table.",
+        ),
+        (
+            "5.2 Selecting and checking the period",
+            f"Validation RMSE was {v.loc[0, 'RMSE']:.2f} without seasonal terms, {v.loc[24, 'RMSE']:.2f} at 24 hours and {v.loc[168, 'RMSE']:.2f} at 168 hours. We chose {selected} hours by validation RMSE among seasonal versions. After refitting on the last {fit} training hours, test RMSE was {t.loc[selected, 'RMSE']:.2f} versus {t.loc[other, 'RMSE']:.2f} for the other period. The original test interval was already examined in earlier work. These are retrospective comparisons. The four-model ranking uses separate state-space estimation and AIC order selection, so its estimates can differ from these fixed-order controls.",
+        ),
+        (
+            "5.3 Interpreting the change",
+            interpretation,
+        ),
+        (
+            "5.4 Residual checks",
             f"Seasonal terms extend the ARIMA baseline. The training AIC tables show the candidate revisions. Ljung-Box screening at 24 and 168 hours flags {flagged} of four models at 5% (unadjusted degrees of freedom)."
             + (
                 " Remaining serial dependence warrants testing additional calendar effects using training-only rolling validation before another holdout study."
@@ -136,7 +179,7 @@ def generate_report(series, audit, quality, results, diagnostics, figures, outpu
         ),
         (
             "6. Limitations",
-            "Weather, holidays, special events, station availability, disruptions and network changes are not modelled. Citi Bike timestamps are local wall-clock values without UTC offsets. The repeated autumn clock hour is combined, while the nonexistent spring clock hour is retained in a fixed 24-hour grid; transition hours should be interpreted cautiously. SARIMA represents one selected seasonal period at a time.",
+            "One validation window may not represent all seasons. Weather, holidays, special events, station availability, disruptions and network changes are not modelled. Citi Bike timestamps are local wall-clock values without UTC offsets. The repeated autumn clock hour is combined, while the nonexistent spring clock hour is retained in a fixed 24-hour grid; transition hours should be interpreted cautiously. SARIMA represents one selected seasonal period at a time.",
         ),
         (
             "7. Conclusion",
@@ -152,6 +195,11 @@ def generate_report(series, audit, quality, results, diagnostics, figures, outpu
         markdown.extend([f"## {heading}", body, ""])
     markdown.extend(
         [
+            *[
+                line
+                for title, frame in revision_tables
+                for line in ("## " + title, _markdown_table(frame), "")
+            ],
             "## In-sample accuracy",
             _markdown_table(results["train_metrics"]),
             "",
@@ -214,6 +262,7 @@ def generate_report(series, audit, quality, results, diagnostics, figures, outpu
             ]
         )
     for heading, frame in [
+        *revision_tables,
         ("In-sample accuracy", results["train_metrics"]),
         ("Test accuracy", metrics),
         ("Selected model parameters", results["parameters"]),

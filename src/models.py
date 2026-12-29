@@ -14,6 +14,7 @@ from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
 from src.evaluation import calculate_metrics
+from src.refinement import compare_window, select_period
 from src.seasonality import analyse_seasonality
 
 
@@ -198,8 +199,21 @@ def fit_and_compare(
     if len(train) < 24 * 30 or len(test) < 24:
         raise ValueError("Need at least 30 training days and 24 test hours.")
     seasonal, _ = analyse_seasonality(train, figure_dir)
-    period = int(seasonal["selected_period"])
+    period, validation, validation_predictions = select_period(
+        train, 24 * int(model_fit_days)
+    )
+    seasonal.update(
+        acf_period=seasonal["selected_period"],
+        selected_period=period,
+        selected_period_label="daily (24 hours)"
+        if period == 24
+        else "weekly (168 hours)",
+        selection_basis="Lower rolling validation RMSE, then MAE, then shorter period",
+        validation_start=validation.iloc[0].Start,
+        validation_end=validation.iloc[0].End,
+    )
     fit_sample = train.tail(min(len(train), 24 * int(model_fit_days)))
+    revision_test, revision_predictions = compare_window(fit_sample, test)
     forecasts = pd.DataFrame(index=test.index)
     residuals = {}
     parameters = []
@@ -383,6 +397,10 @@ def fit_and_compare(
         .reset_index(drop=True)
     )
     return {
+        "revision_validation": validation,
+        "revision_test": revision_test,
+        "revision_validation_predictions": validation_predictions,
+        "revision_test_predictions": revision_predictions,
         "train_metrics": pd.DataFrame(train_rows),
         "train_fitted": pd.concat(fitted_rows),
         "equations": equations,
