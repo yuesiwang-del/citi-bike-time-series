@@ -28,7 +28,7 @@ def analyse_seasonality(series: pd.Series, output_dir: str|Path):
     ax.set_title("ACF of first-differenced hourly demand"); ax.legend()
     fig.tight_layout(); path=out/"differenced_acf_seasonal_lags.png"; fig.savefig(path,dpi=160); plt.close(fig); figures["differenced_acf"]=path
     if len(series)>=24*21:
-        dec=seasonal_decompose(series.astype(float).tail(min(len(series),24*120)),model="additive",period=period,extrapolate_trend="freq")
+        dec=seasonal_decompose(series.astype(float).tail(min(len(series),24*120)),model="additive",period=period,extrapolate_trend=period-1)
         fig=dec.plot(); fig.set_size_inches(14,8); fig.tight_layout()
         path=out/"seasonal_decomposition.png"; fig.savefig(path,dpi=160); plt.close(fig); figures["decomposition"]=path
     return {"selected_period":period,"selected_period_label":"daily (24 hours)" if period==24 else "weekly (168 hours)",

@@ -5,14 +5,14 @@ Period: January 2020–December 2025. Source: official Citi Bike System Data, ht
 Models: Random Walk with Drift, AIC-selected ARIMA, AIC-selected SARIMA, and RBF Support Vector Regression.
 
 ## Pipeline
-1. Download official monthly ZIP files and read start timestamps in chunks.
+1. Read annual archives through 2023 and monthly ZIP files thereafter and read start timestamps in chunks.
 2. Aggregate ride starts by hour, retaining zero-count hours.
 3. Validate monthly source totals, hourly continuity, non-negative counts and missing values.
 4. Explore hourly/daily series, hour-of-day, weekday, month, ACF/PACF and seasonal profiles.
 5. Compare 24-hour and 168-hour first-difference ACF; explore annual patterns using month profiles.
 6. Select ARIMA/SARIMA candidate orders using training-only AIC.
 7. Compare four models on chronological 80/20 split with one-step rolling predictions.
-8. Produce RMSE, MAE, sMAPE, residual diagnostics, forecast plots and Markdown/PDF report.
+8. Produce fitting-sample and test RMSE, MAE, sMAPE, residual diagnostics, forecast plots and Markdown/PDF report.
 
 ## Run on GitHub
 Open Actions, select Citi Bike complete project, and choose validate first. After inspecting the artifact, choose full for January 2020–December 2025. The workflow uploads generated output files as an artifact; raw ZIP archives are not committed.
@@ -23,4 +23,27 @@ python run.py --mode validate
 python run.py --mode full
 
 ## Notes
-Zero-count hours are valid observations. MAPE is not used because actual counts can be zero; sMAPE is reported. SVR uses at most 6,000 regularly spaced training samples to bound RBF kernel computation. The SARIMA model uses one selected seasonal period, so daily, weekly and annual cycles cannot all be represented simultaneously. Local daylight-saving clock changes require careful interpretation.
+Zero-count hours are valid observations. MAPE is not used because actual counts can be zero; sMAPE is reported. SVR uses at most 3,000 regularly spaced training samples to bound RBF kernel computation. The SARIMA model uses one selected seasonal period, so daily, weekly and annual cycles cannot all be represented simultaneously. Local daylight-saving clock changes require careful interpretation.
+
+## Reproducible checks
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+python run.py --mode validate
+python run.py --mode full --start-month 2025-01 --end-month 2025-02
+```
+
+For the six-year study omit both month arguments in full mode. Allow space for
+one annual archive plus an extracted month. Temporary downloads are released as
+the run advances. For offline reuse put YYYY.zip or YYYYMM.zip under data/raw.
+Include the following month (January 2026 for the full run) to recover late
+starts. Each target month uses its own archive and the next only. Ride IDs are
+deduplicated within each target month where supplied. Older rows without IDs
+are counted individually. The source audit records invalid dates, out-of-month
+rows and recovered trips. A missing lookahead archive stops the run.
+
+In outputs/full, train_metrics.csv and train_fitted.csv describe actual fitting
+rows after warm-up. Only the common test interval in model_comparison.csv should
+be used for ranking. See equations.json and coefficients.json for the fitted
+models. Keep the figures directory alongside FINAL_REPORT.md.

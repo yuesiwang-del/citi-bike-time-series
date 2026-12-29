@@ -66,7 +66,7 @@ def create_exploratory_figures(series: pd.Series, output_dir: str | Path) -> dic
     # included only when there are enough observations.
     if len(series) >= 24 * 14:
         decomp_sample = series.tail(min(len(series), 24 * 180)).astype(float)
-        decomp = seasonal_decompose(decomp_sample, model="additive", period=168, extrapolate_trend="freq")
+        decomp = seasonal_decompose(decomp_sample, model="additive", period=168, extrapolate_trend=167)
         fig = decomp.plot()
         fig.set_size_inches(14, 8)
         figures["weekly_decomposition"] = _save(fig, out / "weekly_decomposition.png")
