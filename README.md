@@ -47,3 +47,17 @@ In outputs/full, train_metrics.csv and train_fitted.csv describe actual fitting
 rows after warm-up. Only the common test interval in model_comparison.csv should
 be used for ranking. See equations.json and coefficients.json for the fitted
 models. Keep the figures directory alongside FINAL_REPORT.md.
+
+## Restarting after aggregation
+
+If the same study period has been fully aggregated, keep both files in
+`data/processed/` together and run `python run.py --mode full --reuse-processed`.
+Include the same month arguments for a custom study. The flag checks the exact
+calendar and monthly totals before fitting. It cannot verify the origin or
+freshness of those files. Omit it to reprocess official archives.
+
+For a 168-hour seasonal period the Kalman state is large. Candidate fits retain
+only information needed to rank by AIC. The final fit retains one-step forecasts
+and prediction states without fixed-interval smoothing or parameter standard
+errors. For reproducible CPU use on Linux, set OPENBLAS_NUM_THREADS=1 and
+OMP_NUM_THREADS=1 before running Python.

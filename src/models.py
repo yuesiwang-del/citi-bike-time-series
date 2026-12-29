@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import logging
 import warnings
 
 import numpy as np
@@ -112,6 +113,7 @@ def _sarima_search(train, period):
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("default")
+                logging.info("Fitting SARIMA candidate %s %s", order, seasonal_order)
                 fitted = SARIMAX(
                     sample,
                     order=order,
@@ -119,7 +121,7 @@ def _sarima_search(train, period):
                     trend="c",
                     enforce_stationarity=False,
                     enforce_invertibility=False,
-                ).fit(disp=False, maxiter=60)
+                ).fit(disp=False, maxiter=60, low_memory=True, cov_type="none")
             _check_fit(fitted)
             rows.append(
                 {
@@ -246,14 +248,21 @@ def fit_and_compare(
     (sarima_order, seasonal_order), sarima_candidates = _sarima_search(train, period)
     with warnings.catch_warnings():
         warnings.simplefilter("default")
-        sarima_fit = SARIMAX(
+        logging.info("Refitting SARIMA %s %s", sarima_order, seasonal_order)
+        seasonal_model = SARIMAX(
             fit_sample,
             order=sarima_order,
             seasonal_order=seasonal_order,
             trend="c",
             enforce_stationarity=False,
             enforce_invertibility=False,
-        ).fit(disp=False, maxiter=100)
+        )
+        # Retain prediction states for extend() but skip the unused smoother,
+        # filtered covariance history and parameter standard errors.
+        seasonal_model.ssm.set_conserve_memory(
+            memory_no_smoothing=True, memory_no_gain=True, memory_no_filtered_cov=True
+        )
+        sarima_fit = seasonal_model.fit(disp=False, maxiter=100, cov_type="none")
     _check_fit(sarima_fit)
     forecasts[f"SARIMA{sarima_order}{seasonal_order}"] = _rolling_forecast(
         sarima_fit, test

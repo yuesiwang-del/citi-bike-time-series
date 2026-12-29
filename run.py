@@ -5,6 +5,8 @@ import json
 import logging
 from pathlib import Path
 
+import pandas as pd
+
 from src.analysis import create_exploratory_figures
 from src.cleaning import validate_hourly_series, validate_source_audit
 from src.data import load_hourly_data
@@ -23,6 +25,11 @@ def main():
     p.add_argument("--mode", choices=["validate", "full"], default="validate")
     p.add_argument("--start-month")
     p.add_argument("--end-month")
+    p.add_argument(
+        "--reuse-processed",
+        action="store_true",
+        help="Resume from an existing matching pair of hourly and monthly CSV files",
+    )
     a = p.parse_args()
     start, end = (
         (a.start_month or "2025-01", a.end_month or "2025-01")
@@ -33,8 +40,25 @@ def main():
     figs = out / "figures"
     out.mkdir(parents=True, exist_ok=True)
 
-    log.info("Download and aggregate %s to %s", start, end)
-    series, audit = load_hourly_data(start, end)
+    if a.reuse_processed:
+        log.info("Checking processed files for %s to %s", start, end)
+        root = Path("data/processed")
+        series = pd.read_csv(
+            root / "hourly_trip_counts.csv", index_col="hour", parse_dates=["hour"]
+        )["trip_count"]
+        audit = pd.read_csv(root / "monthly_source_audit.csv")
+        expected = pd.date_range(
+            pd.Period(start, "M").start_time,
+            (pd.Period(end, "M") + 1).start_time,
+            freq="h",
+            inclusive="left",
+        )
+        if not series.index.equals(expected):
+            raise ValueError("Processed hours do not match the requested date range")
+        series = series.asfreq("h")
+    else:
+        log.info("Download and aggregate %s to %s", start, end)
+        series, audit = load_hourly_data(start, end)
     quality = validate_hourly_series(series)
     audit_quality = validate_source_audit(audit, series)
     (out / "data_quality.json").write_text(

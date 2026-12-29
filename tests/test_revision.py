@@ -62,3 +62,36 @@ class RegressionTests(unittest.TestCase):
             expected.append(fit.forecast().iloc[0])
             fit = fit.extend(y.iloc[i : i + 1])
         np.testing.assert_allclose(predicted, expected)
+
+
+class MemoryTests(unittest.TestCase):
+    def test_filter_only_sarima_matches_default(self):
+        from statsmodels.tsa.statespace.sarimax import SARIMAX
+
+        y = pd.Series(
+            np.random.default_rng(9).normal(3, 0.3, 500),
+            index=pd.date_range("2024-01-01", periods=500, freq="h"),
+        )
+        kwargs = dict(
+            order=(1, 0, 0),
+            seasonal_order=(1, 0, 0, 24),
+            trend="c",
+            enforce_stationarity=False,
+            enforce_invertibility=False,
+        )
+        ref = SARIMAX(y.iloc[:350], **kwargs).fit(disp=False)
+        search = SARIMAX(y.iloc[:350], **kwargs).fit(
+            disp=False, low_memory=True, cov_type="none"
+        )
+        model = SARIMAX(y.iloc[:350], **kwargs)
+        model.ssm.set_conserve_memory(
+            memory_no_smoothing=True, memory_no_gain=True, memory_no_filtered_cov=True
+        )
+        compact = model.fit(disp=False, cov_type="none")
+        np.testing.assert_allclose(search.aic, ref.aic)
+        np.testing.assert_allclose(compact.params, ref.params)
+        np.testing.assert_allclose(compact.resid, ref.resid)
+        np.testing.assert_allclose(
+            _rolling_forecast(compact, y.iloc[350:]),
+            _rolling_forecast(ref, y.iloc[350:]),
+        )
